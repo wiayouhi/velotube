@@ -1340,6 +1340,7 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`[VeloTube API] Running on http://127.0.0.1:${PORT} (yt-dlp: ${YTDLP_BIN})`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[VeloTube API] Running on http://0.0.0.0:${PORT} (yt-dlp: ${YTDLP_BIN})`);
 });
+
