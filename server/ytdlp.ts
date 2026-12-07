@@ -25,8 +25,11 @@ import type {
   FeedResponse,
 } from '../src/types.js';
 
+const bundledLinuxBin = path.resolve(process.cwd(), 'bin/yt-dlp');
 const YTDLP_CANDIDATES = [
+  process.env.YTDLP_BIN || '',
   process.env.YTDLP_PATH || '',
+  bundledLinuxBin,
   'C:\\Users\\daung\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\yt-dlp.exe',
   'yt-dlp',
 ].filter(Boolean);
@@ -40,6 +43,7 @@ export function resolveYtDlpPath(): string {
 }
 
 export const YTDLP_BIN = resolveYtDlpPath();
+
 
 function getCookieArgs(): string[] {
   const cookiesFile = getSessionCookiesFile();
