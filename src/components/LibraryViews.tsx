@@ -59,14 +59,14 @@ export const SubscriptionsView: React.FC<{
           <button
             type="button"
             onClick={() => setManageOpen((o) => !o)}
-            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--bg-elevated)]"
+            className="m3-tonal-pill rounded-full px-4 py-2 text-sm font-medium hover:bg-[var(--md-sys-color-surface-container-highest)]"
           >
             {manageOpen ? 'Back to feed' : 'Manage channels'}
           </button>
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-2 rounded-lg bg-[var(--bg-elevated)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--border-hairline)]"
+            className="inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary)] px-4 py-2 text-sm font-medium text-[var(--md-sys-color-on-primary)] transition-opacity hover:opacity-90"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -79,7 +79,7 @@ export const SubscriptionsView: React.FC<{
           {subscriptions.map((sub) => (
             <div
               key={sub.channelId}
-              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+              className="m3-card flex items-center justify-between gap-3 rounded-[20px] p-4"
             >
               <button
                 type="button"

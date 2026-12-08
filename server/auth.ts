@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { db, ensureAccountSession, getActiveAccountKey, getCurrentAccountSessionId, getSessionCookiesFile } from './db.js';
+import { db, ensureAccountSession, ensureAccountWatchLater, extractKeywordsFromTitle, getActiveAccountKey, getCurrentAccountSessionId, getSessionCookiesFile, recordAffinity } from './db.js';
 import { YTDLP_BIN } from './ytdlp.js';
 
 export interface AccountSession {
@@ -360,35 +360,78 @@ export async function getValidGoogleAccessToken(): Promise<string> {
   return tokenData.access_token;
 }
 
-export async function syncWithGoogleOAuthToken(accessToken: string): Promise<{ importedSubs: number; importedPlaylists: number }> {
+export async function syncWithGoogleOAuthToken(accessToken: string): Promise<{
+  importedSubs: number;
+  importedPlaylists: number;
+  importedLikes: number;
+}> {
   let importedSubs = 0;
   let importedPlaylists = 0;
+  let importedLikes = 0;
   const nowIso = new Date().toISOString();
   const accountKey = getActiveAccountKey();
+  ensureAccountWatchLater(accountKey);
 
-  const subsRes = await fetch(
-    'https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50',
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  if (subsRes.ok) {
+  // 0. Grab user's YouTube channel metadata & likes playlist ID
+  let likesPlaylistId = 'LL';
+  try {
+    const chRes = await fetch(
+      'https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails&mine=true',
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (chRes.ok) {
+      const chData = (await chRes.json()) as any;
+      const ch = chData.items?.[0];
+      if (ch) {
+        likesPlaylistId = ch.contentDetails?.relatedPlaylists?.likes || 'LL';
+        const customUrl = ch.snippet?.customUrl || '';
+        const chAvatar = ch.snippet?.thumbnails?.medium?.url || ch.snippet?.thumbnails?.default?.url || '';
+        if (customUrl || chAvatar) {
+          db.prepare(`
+            UPDATE account_session
+            SET handle = CASE WHEN ? != '' THEN ? ELSE handle END,
+                avatar = CASE WHEN avatar = '' AND ? != '' THEN ? ELSE avatar END
+            WHERE session_key = ?
+          `).run(customUrl, customUrl, chAvatar, chAvatar, getCurrentAccountSessionId());
+        }
+      }
+    }
+  } catch {
+    // ignore channel lookup failures
+  }
+
+  // 1. Paginated Subscriptions (up to 150 channels)
+  const subStmt = db.prepare(`
+    INSERT INTO subscriptions (account_key, channel_id, channel_name, channel_handle, channel_avatar, subscriber_count, notify, subscribed_at)
+    VALUES (?, ?, ?, '', ?, 0, 1, ?)
+    ON CONFLICT(account_key, channel_id) DO UPDATE SET
+      channel_name = excluded.channel_name,
+      channel_avatar = CASE WHEN excluded.channel_avatar != '' THEN excluded.channel_avatar ELSE subscriptions.channel_avatar END
+  `);
+
+  let nextSubPage = '';
+  for (let p = 0; p < 3; p++) {
+    const subUrl =
+      'https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50' +
+      (nextSubPage ? `&pageToken=${encodeURIComponent(nextSubPage)}` : '');
+    const subsRes = await fetch(subUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!subsRes.ok) break;
     const subsData = (await subsRes.json()) as any;
-    const stmt = db.prepare(`
-      INSERT INTO subscriptions (account_key, channel_id, channel_name, channel_handle, channel_avatar, subscriber_count, notify, subscribed_at)
-      VALUES (?, ?, ?, '', ?, 0, 1, ?)
-      ON CONFLICT(account_key, channel_id) DO UPDATE SET
-        channel_name = excluded.channel_name,
-        channel_avatar = CASE WHEN excluded.channel_avatar != '' THEN excluded.channel_avatar ELSE subscriptions.channel_avatar END
-    `);
     for (const item of subsData.items || []) {
       const sn = item.snippet;
       const chId = sn?.resourceId?.channelId;
       if (chId) {
-        stmt.run(accountKey, chId, sn.title || 'Creator', sn.thumbnails?.default?.url || '', nowIso);
+        const chName = sn.title || 'Creator';
+        subStmt.run(accountKey, chId, chName, sn.thumbnails?.default?.url || '', nowIso);
+        recordAffinity('channel', chName.toLowerCase(), chName, 3);
         importedSubs++;
       }
     }
+    if (!subsData.nextPageToken) break;
+    nextSubPage = subsData.nextPageToken;
   }
 
+  // 2. Playlists + playlist items
   const plRes = await fetch(
     'https://www.googleapis.com/youtube/v3/playlists?part=snippet&mine=true&maxResults=25',
     { headers: { Authorization: `Bearer ${accessToken}` } }
@@ -396,29 +439,66 @@ export async function syncWithGoogleOAuthToken(accessToken: string): Promise<{ i
   if (plRes.ok) {
     const plData = (await plRes.json()) as any;
     const plStmt = db.prepare(`
-      INSERT OR IGNORE INTO playlists (id, name, description, is_system, created_at, account_key)
+      INSERT INTO playlists (id, name, description, is_system, created_at, account_key)
       VALUES (?, ?, ?, 0, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, account_key = excluded.account_key
+    `);
+    const itemStmt = db.prepare(`
+      INSERT OR IGNORE INTO playlist_items (playlist_id, video_id, title, channel_id, channel_name, thumbnail, duration, position, added_at)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
     `);
     for (const pl of plData.items || []) {
-      if (pl.id && pl.snippet?.title) {
-        plStmt.run(`yt_${accountKey}_${pl.id}`, pl.snippet.title, pl.snippet.description || '', nowIso, accountKey);
-        importedPlaylists++;
+      if (!pl.id || !pl.snippet?.title) continue;
+      const localPlId = `yt_${accountKey}_${pl.id}`;
+      plStmt.run(localPlId, pl.snippet.title, pl.snippet.description || '', nowIso, accountKey);
+      importedPlaylists++;
+
+      try {
+        const itemsRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${encodeURIComponent(pl.id)}&maxResults=25`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (itemsRes.ok) {
+          const itemsData = (await itemsRes.json()) as any;
+          let pos = 1;
+          for (const it of itemsData.items || []) {
+            const sn = it.snippet;
+            const vidId = sn?.resourceId?.videoId;
+            if (!vidId || !sn?.title) continue;
+            itemStmt.run(
+              localPlId,
+              vidId,
+              sn.title,
+              sn.videoOwnerChannelId || 'unknown',
+              sn.videoOwnerChannelTitle || 'Creator',
+              sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
+              pos++,
+              nowIso
+            );
+            for (const kw of extractKeywordsFromTitle(sn.title)) {
+              recordAffinity('topic', kw, kw, 1);
+            }
+          }
+        }
+      } catch {
+        // ignore single playlist item error
       }
     }
   }
 
-  // 3. Liked Videos
+  // 3. Liked Videos (myRating=like + relatedPlaylists.likes)
+  const likeStmt = db.prepare(`
+    INSERT INTO likes (account_key, video_id, status, title, channel_id, channel_name, thumbnail, duration, updated_at)
+    VALUES (?, ?, 'like', ?, ?, ?, ?, 0, ?)
+    ON CONFLICT(account_key, video_id) DO UPDATE SET status = 'like', title = excluded.title, updated_at = excluded.updated_at
+  `);
+
   const likesRes = await fetch(
     'https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=30',
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (likesRes.ok) {
     const likesData = (await likesRes.json()) as any;
-    const likeStmt = db.prepare(`
-      INSERT INTO likes (account_key, video_id, status, title, channel_id, channel_name, thumbnail, duration, updated_at)
-      VALUES (?, ?, 'like', ?, ?, ?, ?, 0, ?)
-      ON CONFLICT(account_key, video_id) DO UPDATE SET status = 'like', title = excluded.title
-    `);
     for (const v of likesData.items || []) {
       if (v.id && v.snippet?.title) {
         likeStmt.run(
@@ -430,10 +510,42 @@ export async function syncWithGoogleOAuthToken(accessToken: string): Promise<{ i
           v.snippet.thumbnails?.high?.url || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
           nowIso
         );
+        if (v.snippet.channelTitle) recordAffinity('channel', v.snippet.channelTitle.toLowerCase(), v.snippet.channelTitle, 2.5);
+        for (const kw of extractKeywordsFromTitle(v.snippet.title)) recordAffinity('topic', kw, kw, 1.5);
+        importedLikes++;
       }
     }
   }
 
+  if (likesPlaylistId) {
+    const llRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${encodeURIComponent(likesPlaylistId)}&maxResults=30`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    ).catch(() => null);
+    if (llRes?.ok) {
+      const llData = (await llRes.json()) as any;
+      for (const it of llData.items || []) {
+        const sn = it.snippet;
+        const vidId = sn?.resourceId?.videoId;
+        if (vidId && sn?.title) {
+          likeStmt.run(
+            accountKey,
+            vidId,
+            sn.title,
+            sn.videoOwnerChannelId || 'unknown',
+            sn.videoOwnerChannelTitle || 'Creator',
+            sn.thumbnails?.high?.url || `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
+            nowIso
+          );
+          if (sn.videoOwnerChannelTitle) recordAffinity('channel', sn.videoOwnerChannelTitle.toLowerCase(), sn.videoOwnerChannelTitle, 2);
+          for (const kw of extractKeywordsFromTitle(sn.title)) recordAffinity('topic', kw, kw, 1.2);
+          importedLikes++;
+        }
+      }
+    }
+  }
+
+  db.prepare(`DELETE FROM feed_queries`).run();
   db.prepare(`UPDATE account_session SET synced_at = ? WHERE session_key = ?`).run(nowIso, getCurrentAccountSessionId());
-  return { importedSubs, importedPlaylists };
+  return { importedSubs, importedPlaylists, importedLikes };
 }

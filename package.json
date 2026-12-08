@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@kyralabs/m3e-tokens": "^1.8.0",
+    "@kyralabs/m3exp-web": "^1.8.0",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "framer-motion": "^12.6.0",

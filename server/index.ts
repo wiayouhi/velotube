@@ -292,8 +292,8 @@ app.post('/api/affinity', (req, res) => {
 
 app.get('/api/affinity', (_req, res) => {
   const rows = db
-    .prepare(`SELECT key, kind, label, score FROM user_affinity WHERE score > 0 ORDER BY score DESC LIMIT 15`)
-    .all();
+    .prepare(`SELECT key, kind, label, score FROM user_affinity WHERE account_key = ? AND score > 0 ORDER BY score DESC LIMIT 15`)
+    .all(getActiveAccountKey());
   res.json({ affinities: rows });
 });
 
@@ -388,6 +388,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
       clientId,
     });
     await syncWithGoogleOAuthToken(tokenData.access_token).catch(() => {});
+    db.prepare(`DELETE FROM feed_queries`).run();
     redirectOAuthResult(res, 'auth_ok', 'google');
   } catch {
     redirectOAuthResult(res, 'auth_error', 'oauth_error');
@@ -464,20 +465,25 @@ app.post('/api/cache/clear', (_req, res) => {
 // Personalized Daily Mixes (MIX 1 .. MIX 6)
 app.get('/api/mixes', async (_req, res) => {
   try {
+    const accountKey = getActiveAccountKey();
+    const cacheKey = `daily_mixes_v2:${accountKey}`;
     const cached = db
-      .prepare(`SELECT video_ids_json, updated_at FROM feed_queries WHERE query_key = 'daily_mixes_v1'`)
-      .get() as { video_ids_json: string; updated_at: number } | undefined;
+      .prepare(`SELECT video_ids_json, updated_at FROM feed_queries WHERE query_key = ?`)
+      .get(cacheKey) as { video_ids_json: string; updated_at: number } | undefined;
 
     if (cached && Date.now() - cached.updated_at < 1000 * 60 * 30) {
       return res.json({ mixes: JSON.parse(cached.video_ids_json) });
     }
 
     const affRows = db
-      .prepare(`SELECT label FROM user_affinity WHERE kind IN ('topic', 'channel') AND score > 0 ORDER BY score DESC LIMIT 3`)
-      .all() as { label: string }[];
+      .prepare(`SELECT label FROM user_affinity WHERE account_key = ? AND kind IN ('topic', 'channel') AND score > 0 ORDER BY score DESC LIMIT 3`)
+      .all(accountKey) as { label: string }[];
+    const subRows = db
+      .prepare(`SELECT channel_name FROM subscriptions WHERE account_key = ? ORDER BY subscribed_at DESC LIMIT 2`)
+      .all(accountKey) as { channel_name: string }[];
     const seeds = [
-      affRows[0]?.label ? `${affRows[0].label} mix` : 'Thai pop chill hits mix',
-      affRows[1]?.label ? `${affRows[1].label} playlist` : 'Lofi hip hop beats',
+      affRows[0]?.label ? `${affRows[0].label} mix` : subRows[0]?.channel_name ? `${subRows[0].channel_name} mix` : 'Thai pop chill hits mix',
+      affRows[1]?.label ? `${affRows[1].label} playlist` : subRows[1]?.channel_name ? `${subRows[1].channel_name} mix` : 'Lofi hip hop beats',
       'Indie rock acoustic live session',
       'Synthwave midnight electronic mix',
       'Coding focus ambient soundtrack',
@@ -502,9 +508,9 @@ app.get('/api/mixes', async (_req, res) => {
 
     if (mixes.length > 0) {
       db.prepare(`
-        INSERT INTO feed_queries (query_key, video_ids_json, updated_at) VALUES ('daily_mixes_v1', ?, ?)
+        INSERT INTO feed_queries (query_key, video_ids_json, updated_at) VALUES (?, ?, ?)
         ON CONFLICT(query_key) DO UPDATE SET video_ids_json = excluded.video_ids_json, updated_at = excluded.updated_at
-      `).run(JSON.stringify(mixes), Date.now());
+      `).run(cacheKey, JSON.stringify(mixes), Date.now());
     }
 
     res.json({ mixes });
@@ -764,6 +770,10 @@ app.get('/api/stream', async (req, res) => {
         res.setHeader('Content-Length', String(upstream.headers['content-length'] || end - start + 1));
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Cache-Control', 'public, max-age=3600');
+        if (req.method === 'HEAD') {
+          upstream.resume();
+          return res.end();
+        }
         upstream.pipe(res);
       },
       () => {
@@ -1228,19 +1238,29 @@ app.delete('/api/playlists/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+function resolvePlaylistId(rawId: string, accountKey: string): string {
+  if (rawId === 'watch-later' && accountKey !== 'guest') {
+    ensureAccountWatchLater(accountKey);
+    return `watch-later:${accountKey}`;
+  }
+  return rawId;
+}
+
 app.post('/api/playlists/:id/items', (req, res) => {
   const { video } = req.body || {};
   if (!video?.id) return res.status(400).json({ error: 'video object required' });
-  const playlist = db.prepare(`SELECT id FROM playlists WHERE id = ? AND account_key = ?`).get(req.params.id, getActiveAccountKey());
+  const accountKey = getActiveAccountKey();
+  const targetPlaylistId = resolvePlaylistId(req.params.id, accountKey);
+  const playlist = db.prepare(`SELECT id FROM playlists WHERE id = ? AND account_key = ?`).get(targetPlaylistId, accountKey);
   if (!playlist) return res.status(404).json({ error: 'Playlist not found' });
   const maxPos = db
     .prepare(`SELECT COALESCE(MAX(position), 0) AS m FROM playlist_items WHERE playlist_id = ?`)
-    .get(req.params.id) as { m: number };
+    .get(targetPlaylistId) as { m: number };
   db.prepare(`
     INSERT OR IGNORE INTO playlist_items (playlist_id, video_id, title, channel_id, channel_name, thumbnail, duration, position, added_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    req.params.id,
+    targetPlaylistId,
     video.id,
     video.title || 'Video',
     video.channelId || 'unknown',
@@ -1254,10 +1274,12 @@ app.post('/api/playlists/:id/items', (req, res) => {
 });
 
 app.delete('/api/playlists/:id/items/:videoId', (req, res) => {
-  const playlist = db.prepare(`SELECT id FROM playlists WHERE id = ? AND account_key = ?`).get(req.params.id, getActiveAccountKey());
+  const accountKey = getActiveAccountKey();
+  const targetPlaylistId = resolvePlaylistId(req.params.id, accountKey);
+  const playlist = db.prepare(`SELECT id FROM playlists WHERE id = ? AND account_key = ?`).get(targetPlaylistId, accountKey);
   if (!playlist) return res.status(404).json({ error: 'Playlist not found' });
   db.prepare(`DELETE FROM playlist_items WHERE playlist_id = ? AND video_id = ?`).run(
-    req.params.id,
+    targetPlaylistId,
     req.params.videoId
   );
   res.json({ ok: true });
@@ -1339,6 +1361,7 @@ if (fs.existsSync(distDir)) {
     res.sendFile('index.html', { root: distDir, dotfiles: 'allow' });
   });
 }
+
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[VeloTube API] Running on http://0.0.0.0:${PORT} (yt-dlp: ${YTDLP_BIN})`);

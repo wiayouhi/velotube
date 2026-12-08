@@ -317,7 +317,7 @@ db.prepare(`
 `).run();
 const defaultSettings = {
     theme: 'dark',
-    accentColor: 'crimson',
+    accentColor: 'violet',
     sponsorBlock: 'true',
     ambientMode: 'true',
     autoplay: 'true',

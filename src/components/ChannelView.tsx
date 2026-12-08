@@ -146,10 +146,10 @@ export const ChannelView: React.FC<ChannelViewProps> = ({
           <button
             type="button"
             onClick={handleToggleSub}
-            className={`rounded-full px-5 py-2.5 text-sm font-semibold transition-colors ${
+            className={`rounded-full px-6 py-2.5 text-sm font-medium transition-opacity hover:opacity-90 ${
               isSubscribed
-                ? 'border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]'
-                : 'bg-[var(--signal-crimson)] text-white hover:opacity-90'
+                ? 'm3-active-pill'
+                : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
             }`}
           >
             {isSubscribed ? 'Subscribed' : 'Subscribe'}
@@ -174,20 +174,20 @@ export const ChannelView: React.FC<ChannelViewProps> = ({
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="mt-6 flex gap-6 border-b border-[var(--border-hairline)]">
+      {/* Material Design 3 Primary Tabs */}
+      <div className="mt-6 flex gap-8 border-b border-[var(--md-sys-color-outline-variant)]">
         {(['videos', 'shorts', 'live', 'about'] as const).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`relative pb-3 text-sm font-semibold capitalize transition-colors ${
-              tab === t ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+            className={`relative h-12 px-2 text-sm font-medium capitalize transition-colors ${
+              tab === t ? 'text-[var(--md-sys-color-primary)]' : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
             }`}
           >
             {t}
             {tab === t && (
-              <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--accent-lilac)]" />
+              <span className="absolute inset-x-1 bottom-0 h-[3px] rounded-t-full bg-[var(--md-sys-color-primary)]" />
             )}
           </button>
         ))}

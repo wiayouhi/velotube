@@ -538,80 +538,165 @@ export async function innertubeChannelFast(channelRef) {
 }
 export async function innertubePersonalizedHome(page = 0) {
     const authHeaders = buildInnertubeAuthHeaders();
-    if (authHeaders.Cookie && page === 0) {
-        try {
-            const browse = await postInnertube('www', 'browse', { browseId: 'FEwhat_to_watch' });
-            const items = [];
-            const seen = new Set();
-            extractVideosDeep(browse, items, seen, 'all');
-            const cont = findFirstContinuation(browse);
-            if (cont) {
-                const page2 = await postInnertube('www', 'browse', { continuation: cont }).catch(() => null);
-                if (page2)
-                    extractVideosDeep(page2, items, seen, 'all');
-            }
-            if (items.length >= 10) {
-                return { items, source: 'youtube_account', affinityTopics: ['Official YouTube Feed'] };
-            }
-        }
-        catch {
-            // fall through
-        }
-    }
     const acctKey = getActiveAccountKey();
-    const affinityRows = db
-        .prepare(`SELECT label FROM user_affinity WHERE account_key = ? AND kind IN ('topic', 'channel') AND score > 0 ORDER BY score DESC LIMIT 4`)
-        .all(acctKey);
     const blockedChannels = new Set(db
         .prepare(`SELECT label FROM user_affinity WHERE account_key = ? AND kind = 'blocked_channel'`)
         .all(acctKey).map((r) => r.label.toLowerCase()));
     const hiddenVideos = new Set(db
         .prepare(`SELECT label FROM user_affinity WHERE account_key = ? AND kind = 'hidden_video'`)
         .all(acctKey).map((r) => r.label));
-    const recentSearches = db
-        .prepare(`SELECT query FROM search_history WHERE account_key = ? ORDER BY searched_at DESC LIMIT 2`)
-        .all(acctKey).map((r) => r.query);
-    // Strict diversity: at most 1 learned query + 4 distinct discovery categories so one search NEVER floods the feed!
-    const learnedCandidates = Array.from(new Set([...affinityRows.map((a) => a.label), ...recentSearches]));
-    const pickedLearned = learnedCandidates.length > 0 ? [learnedCandidates[page % learnedCandidates.length]] : [];
-    const discoveryPools = [
-        ['trending popular videos 2026', 'new music video 2026', 'gaming highlights showcase', 'tech documentary review'],
-        ['thai entertainment variety', 'science space astronomy 4k', 'live acoustic session', 'creative design film'],
-        ['esports tournament highlights', 'podcast interview highlights', 'indie music live', 'coding engineering'],
-    ];
-    // Rotate discovery pool based on account + page so every profile/session sees fresh variety
-    const accountSeed = acctKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-    const pool = discoveryPools[(page + accountSeed) % discoveryPools.length];
-    const queries = Array.from(new Set([...pickedLearned, ...pool])).slice(0, 5);
-    const results = await Promise.allSettled(queries.map((q) => innertubeSearch(q, undefined, 'all')));
-    const merged = [];
-    const seen = new Set();
-    const channelCounts = new Map();
-    const buckets = results
-        .filter((r) => r.status === 'fulfilled')
-        .map((r) => r.value.items);
-    const maxLen = Math.max(0, ...buckets.map((b) => b.length));
-    for (let i = 0; i < maxLen; i++) {
-        for (let bIdx = 0; bIdx < buckets.length; bIdx++) {
-            const v = buckets[bIdx][i];
-            if (!v)
-                continue;
-            if (seen.has(v.id) || hiddenVideos.has(v.id))
-                continue;
-            const chKey = v.channelName.toLowerCase();
-            if (blockedChannels.has(chKey))
-                continue;
-            // Enforce max 2 videos per channel across Home Feed
-            const count = channelCounts.get(chKey) || 0;
-            if (count >= 2)
-                continue;
-            channelCounts.set(chKey, count + 1);
-            seen.add(v.id);
-            merged.push(v);
+    const watchedIds = new Set(db
+        .prepare(`SELECT video_id FROM watch_history WHERE account_key = ? ORDER BY watched_at DESC LIMIT 60`)
+        .all(acctKey).map((r) => r.video_id));
+    // Signal 0: Direct Official YouTube Home (FEwhat_to_watch) when YouTube cookies exist
+    if (authHeaders.Cookie) {
+        try {
+            let browse = await postInnertube('www', 'browse', { browseId: 'FEwhat_to_watch' });
+            for (let p = 0; p < page; p++) {
+                const token = findFirstContinuation(browse);
+                if (!token)
+                    break;
+                browse = await postInnertube('www', 'browse', { continuation: token });
+            }
+            const items = [];
+            const seen = new Set();
+            extractVideosDeep(browse, items, seen, 'all');
+            if (page === 0) {
+                const cont = findFirstContinuation(browse);
+                if (cont) {
+                    const page2 = await postInnertube('www', 'browse', { continuation: cont }).catch(() => null);
+                    if (page2)
+                        extractVideosDeep(page2, items, seen, 'all');
+                }
+            }
+            const filtered = items.filter((v) => !hiddenVideos.has(v.id) && !blockedChannels.has(v.channelName.toLowerCase()));
+            if (filtered.length >= 10) {
+                return { items: filtered, source: 'youtube_account', affinityTopics: ['Official YouTube Feed'] };
+            }
+        }
+        catch {
+            // fall through to multi-signal engine
         }
     }
+    // Read account signals
+    const affinityRows = db
+        .prepare(`SELECT kind, label, score FROM user_affinity WHERE account_key = ? AND kind IN ('topic', 'channel') AND score > 0 ORDER BY score DESC, updated_at DESC LIMIT 6`)
+        .all(acctKey);
+    const recentSearches = db
+        .prepare(`SELECT query FROM search_history WHERE account_key = ? ORDER BY searched_at DESC LIMIT 3`)
+        .all(acctKey).map((r) => r.query);
+    const recentWatches = db
+        .prepare(`SELECT video_id, title, channel_name FROM watch_history WHERE account_key = ? ORDER BY watched_at DESC LIMIT 6`)
+        .all(acctKey);
+    const likedVideos = db
+        .prepare(`SELECT video_id, title, channel_name FROM likes WHERE account_key = ? AND status = 'like' ORDER BY updated_at DESC LIMIT 6`)
+        .all(acctKey);
+    const subChannels = db
+        .prepare(`SELECT channel_id, channel_name, channel_handle FROM subscriptions WHERE account_key = ? ORDER BY subscribed_at DESC LIMIT 12`)
+        .all(acctKey);
+    const subNamesLower = new Set(subChannels.map((s) => s.channel_name.toLowerCase()));
+    const learnedCandidates = Array.from(new Set([
+        ...affinityRows.map((a) => a.label),
+        ...recentSearches,
+        ...subChannels.slice(0, 3).map((s) => s.channel_name),
+    ]));
+    // Pick seeds for parallel fetch:
+    // 1) Collaborative watch/like seeds (YouTube Up-Next graph!)
+    const graphSeeds = Array.from(new Set([...recentWatches.map((w) => w.video_id), ...likedVideos.map((l) => l.video_id)])).filter((id) => /^[\w-]{11}$/.test(id));
+    const pickedGraphSeed = graphSeeds.length > 0 ? graphSeeds[page % graphSeeds.length] : null;
+    const pickedGraphSeed2 = graphSeeds.length > 1 ? graphSeeds[(page + 1) % graphSeeds.length] : null;
+    // 2) Subscribed channel search/uploads seed
+    const pickedSub = subChannels.length > 0 ? subChannels[page % subChannels.length] : null;
+    // 3) Topic / search seed
+    const topicCandidates = Array.from(new Set([...recentSearches, ...affinityRows.map((a) => a.label)]));
+    const pickedTopic = topicCandidates.length > 0 ? topicCandidates[page % topicCandidates.length] : null;
+    // 4) Real YouTube Trending Browse + Diverse Discovery Pool
+    const discoveryPools = [
+        ['trending music video 2026', 'thai variety entertainment 2026', 'gaming showcase 4k'],
+        ['tech review documentary 2026', 'lofi chill beats mix', 'science cosmos documentary 4k'],
+        ['esports tournament highlights', 'live concert acoustic session', 'podcast deep dive interview'],
+    ];
+    const accountSeed = acctKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const pool = discoveryPools[(page + accountSeed) % discoveryPools.length];
+    const tasks = [];
+    if (pickedGraphSeed) {
+        tasks.push(innertubeNext(pickedGraphSeed, false)
+            .then((r) => ({ items: r.related, baseWeight: 32 }))
+            .catch(() => ({ items: [], baseWeight: 32 })));
+    }
+    if (pickedGraphSeed2) {
+        tasks.push(innertubeNext(pickedGraphSeed2, false)
+            .then((r) => ({ items: r.related, baseWeight: 26 }))
+            .catch(() => ({ items: [], baseWeight: 26 })));
+    }
+    if (pickedSub) {
+        tasks.push(innertubeSearch(`${pickedSub.channel_name} latest`, undefined, 'all')
+            .then((r) => ({ items: r.items.slice(0, 10), baseWeight: 28 }))
+            .catch(() => ({ items: [], baseWeight: 28 })));
+    }
+    if (pickedTopic) {
+        tasks.push(innertubeSearch(pickedTopic, undefined, 'all')
+            .then((r) => ({ items: r.items.slice(0, 14), baseWeight: 22 }))
+            .catch(() => ({ items: [], baseWeight: 22 })));
+    }
+    // Real YouTube Trending Browse (FEtrending) on page 0, or Explore search on deeper pages
+    if (page === 0) {
+        tasks.push(postInnertube('www', 'browse', { browseId: 'FEtrending' })
+            .then((data) => {
+            const out = [];
+            extractVideosDeep(data, out, new Set(), 'all');
+            return { items: out.slice(0, 24), baseWeight: 18 };
+        })
+            .catch(() => ({ items: [], baseWeight: 18 })));
+    }
+    for (const q of pool.slice(0, 3)) {
+        tasks.push(innertubeSearch(page > 0 ? `${q} latest` : q, undefined, 'all')
+            .then((r) => ({ items: r.items.slice(0, 14), baseWeight: 12 }))
+            .catch(() => ({ items: [], baseWeight: 12 })));
+    }
+    const resolvedBuckets = await Promise.all(tasks);
+    const candidateMap = new Map();
+    for (const bucket of resolvedBuckets) {
+        bucket.items.forEach((v, idx) => {
+            if (!v?.id || hiddenVideos.has(v.id))
+                return;
+            const chLower = v.channelName.toLowerCase();
+            if (blockedChannels.has(chLower))
+                return;
+            let score = bucket.baseWeight - idx * 0.45;
+            if (subNamesLower.has(chLower))
+                score += 24;
+            if (affinityRows.some((a) => chLower.includes(a.label.toLowerCase()) || v.title.toLowerCase().includes(a.label.toLowerCase()))) {
+                score += 12;
+            }
+            if (v.viewCount && v.viewCount > 0) {
+                score += Math.min(10, Math.log10(v.viewCount + 10) * 1.4);
+            }
+            if (watchedIds.has(v.id)) {
+                score -= 22; // Prefer unwatched fresh recommendations on top
+            }
+            const existing = candidateMap.get(v.id);
+            if (!existing || score > existing.score) {
+                candidateMap.set(v.id, { video: v, score });
+            }
+        });
+    }
+    // Rank candidates while enforcing strict channel diversity (max 2 videos per channel)
+    const sorted = [...candidateMap.values()].sort((a, b) => b.score - a.score);
+    const finalFeed = [];
+    const channelCounts = new Map();
+    for (const entry of sorted) {
+        const chKey = entry.video.channelName.toLowerCase();
+        const count = channelCounts.get(chKey) || 0;
+        if (count >= 2)
+            continue;
+        channelCounts.set(chKey, count + 1);
+        finalFeed.push(entry.video);
+        if (finalFeed.length >= 52)
+            break;
+    }
     return {
-        items: merged.slice(0, 52),
+        items: finalFeed,
         source: 'learned_affinity',
         affinityTopics: learnedCandidates.slice(0, 4),
     };

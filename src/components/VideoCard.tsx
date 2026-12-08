@@ -69,15 +69,17 @@ export const VideoCard: React.FC<VideoCardProps> = ({
     const isCompact = layout === 'compact';
     return (
       <div
-        className={`group relative flex gap-3.5 rounded-2xl transition-colors duration-200 hover:bg-white/[0.06] ${
-          isCompact ? 'p-2' : 'glass-surface p-3'
+        className={`group relative flex rounded-[20px] transition-colors duration-200 ${
+          isCompact
+            ? 'gap-3 p-2 hover:bg-[var(--md-surface-container-high)]'
+            : 'm3-surface flex-col gap-3 p-3 hover:bg-[var(--md-surface-container-high)] sm:flex-row'
         }`}
       >
         <button
           type="button"
           onClick={() => onWatch(video)}
-          className={`relative shrink-0 overflow-hidden rounded-xl bg-black/40 text-left ${
-            isCompact ? 'w-44 aspect-video' : 'w-64 sm:w-80 aspect-video'
+          className={`relative shrink-0 overflow-hidden rounded-2xl bg-black/40 text-left ${
+            isCompact ? 'w-40 sm:w-44 aspect-video' : 'w-full sm:w-72 aspect-video'
           }`}
         >
           <img
@@ -143,7 +145,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
               e.stopPropagation();
               setMenuOpen((o) => !o);
             }}
-            className="rounded-lg p-1.5 text-[var(--ink-secondary)] opacity-0 transition-opacity hover:bg-white/10 hover:text-[var(--ink-primary)] group-hover:opacity-100 focus-visible:opacity-100"
+            className="rounded-full p-2 text-[var(--ink-secondary)] opacity-100 transition-opacity hover:bg-white/10 hover:text-[var(--ink-primary)] sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
           >
             <MoreVertical className="h-4 w-4" />
           </button>
@@ -191,8 +193,8 @@ export const VideoCard: React.FC<VideoCardProps> = ({
   }
 
   return (
-    <article className="group relative flex flex-col rounded-2xl p-2 transition-colors duration-200 hover:bg-white/[0.05]">
-      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black/40">
+    <article className="group relative flex flex-col rounded-[22px] border border-transparent bg-[var(--md-surface-container-low)]/60 p-2.5 transition-all duration-200 hover:border-[var(--border-hairline)] hover:bg-[var(--md-surface-container)]">
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black/40">
         <button
           type="button"
           onClick={() => onWatch(video)}
@@ -301,7 +303,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
             type="button"
             aria-label="More options"
             onClick={() => setMenuOpen((o) => !o)}
-            className="rounded-lg p-1 text-[var(--ink-secondary)] opacity-0 transition-opacity hover:bg-white/10 hover:text-[var(--ink-primary)] group-hover:opacity-100 focus-visible:opacity-100"
+            className="rounded-full p-2 text-[var(--ink-secondary)] opacity-100 transition-opacity hover:bg-white/10 hover:text-[var(--ink-primary)] sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
           >
             <MoreVertical className="h-4 w-4" />
           </button>

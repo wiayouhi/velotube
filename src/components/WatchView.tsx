@@ -426,8 +426,8 @@ export const WatchView: React.FC<WatchViewProps> = ({
                   </div>
                 </div>
 
-                {/* Action Pills */}
-                <div className="flex flex-wrap items-center gap-2">
+                {/* Action Pills (horizontally swipeable on mobile, wrapped on desktop) */}
+                <div className="flex w-full items-center gap-2 overflow-x-auto pb-1 no-scrollbar sm:w-auto sm:flex-wrap sm:pb-0 [&_button]:shrink-0 [&>div]:shrink-0">
                   {/* Like / Dislike Pill */}
                   <div className="glass-pill flex items-center overflow-hidden rounded-full">
                     <button

@@ -318,7 +318,7 @@ db.prepare(`
 
 const defaultSettings: Record<string, string> = {
   theme: 'dark',
-  accentColor: 'crimson',
+  accentColor: 'violet',
   sponsorBlock: 'true',
   ambientMode: 'true',
   autoplay: 'true',

@@ -147,7 +147,14 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({
     try {
       const res = await api.syncAccount();
       onUpdateAccount(res.account);
-      setStatusMsg(`Sync complete: ${res.synced.historyCount || 0} history items and ${res.synced.subsCount || 0} subscriptions.`);
+      const s = res.synced as any;
+      if (typeof s.importedSubs === 'number') {
+        setStatusMsg(
+          `Synced Google: ${s.importedSubs} subscriptions, ${s.importedPlaylists || 0} playlists, ${s.importedLikes || 0} liked videos.`
+        );
+      } else {
+        setStatusMsg(`Sync complete: ${s.historyCount || 0} history items and ${s.subsCount || 0} subscriptions.`);
+      }
       onSyncedRefresh();
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -187,19 +194,19 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({
   return (
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-md sm:p-6"
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-sm sm:items-center sm:p-6"
         onClick={onClose}
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
+          initial={{ opacity: 0, scale: 0.96, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+          exit={{ opacity: 0, scale: 0.96, y: 16 }}
+          transition={{ type: 'spring', stiffness: 380, damping: 32 }}
           onClick={(e) => e.stopPropagation()}
-          className="glass-popover flex h-[min(680px,90vh)] w-full max-w-4xl overflow-hidden rounded-3xl"
+          className="m3-dialog flex h-[90vh] w-full max-w-4xl overflow-hidden rounded-t-[28px] sm:h-[min(680px,90vh)] sm:rounded-[28px]"
         >
-          {/* Left Settings Sidebar (matching Screenshot 2) */}
-          <aside className="hidden w-60 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-black/25 p-3 sm:flex">
+          {/* Left M3 Navigation Rail / Sidebar */}
+          <aside className="hidden w-60 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--md-surface-container-low)] p-3 sm:flex">
             <div className="glass-pill mb-3 flex items-center gap-2 rounded-xl px-3 py-2">
               <Search className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
               <input
@@ -230,9 +237,9 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({
                             key={item.id}
                             type="button"
                             onClick={() => setActiveTab(item.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                            className={`flex w-full items-center gap-2.5 rounded-full px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
                               active
-                                ? 'bg-white/12 text-[var(--ink-primary)]'
+                                ? 'm3-active-pill'
                                 : 'text-[var(--ink-secondary)] hover:bg-white/5 hover:text-[var(--ink-primary)]'
                             }`}
                           >
@@ -461,14 +468,40 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({
                     </button>
                   </form>
                 ) : (
-                  <div className="glass-surface grid gap-3 rounded-2xl p-4 sm:grid-cols-2">
-                    <div className="min-w-0">
-                      <p className="text-xs text-[var(--ink-secondary)]">Email</p>
-                      <p className="mt-1 truncate text-sm font-medium">{account.email || 'Not set'}</p>
+                  <div className="glass-surface space-y-4 rounded-[24px] p-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <p className="text-xs text-[var(--ink-secondary)]">Email</p>
+                        <p className="mt-1 truncate text-sm font-medium">{account.email || 'Not set'}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-[var(--ink-secondary)]">YouTube session</p>
+                        <p className="mt-1 text-sm font-medium">
+                          {account.hasCookies
+                            ? 'Cookies connected (Full YouTube Sync)'
+                            : account.mode === 'google_oauth'
+                            ? 'Google OAuth connected'
+                            : 'Local account'}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs text-[var(--ink-secondary)]">YouTube session</p>
-                      <p className="mt-1 text-sm font-medium">{account.hasCookies ? 'Connected' : 'Not connected'}</p>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleAccountSync}
+                        className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-lilac)] px-4 py-2 text-xs font-bold text-[var(--accent-lilac-ink)] shadow-sm transition-transform active:scale-95 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+                        <span>Sync subscriptions, likes & feed</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('youtube')}
+                        className="m3-tonal-pill rounded-full px-4 py-2 text-xs font-semibold hover:border-[var(--accent-lilac)]"
+                      >
+                        Connect browser cookies
+                      </button>
                     </div>
                   </div>
                 )}
@@ -786,7 +819,7 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({
               <div className="space-y-4">
                 <h2 className="text-xl font-bold tracking-[-0.02em]">About VeloTube</h2>
                 <div className="glass-surface space-y-2 rounded-2xl p-4 text-xs text-[var(--ink-secondary)]">
-                  <p className="text-sm font-semibold text-[var(--ink-primary)]">VeloTube Glass Cinema 2.0</p>
+                  <p className="text-sm font-semibold text-[var(--ink-primary)]">VeloTube Material Design 3</p>
                   <p>Multi-engine ad-free streaming architecture combining YouTube Innertube + yt-dlp + FFmpeg + local SQLite.</p>
                   <p>Audio Master Clock ensures zero-stutter background playback across browser tabs.</p>
                 </div>
@@ -820,14 +853,24 @@ const TogglePill: React.FC<{ checked: boolean; onChange: (val: boolean) => void 
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-      checked ? 'bg-[var(--accent-lilac)]' : 'bg-white/15'
+    className={`relative inline-flex h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors duration-200 ${
+      checked
+        ? 'border-transparent bg-[var(--md-sys-color-primary)]'
+        : 'border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-highest)]'
     }`}
   >
     <span
-      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-        checked ? 'translate-x-6' : 'translate-x-1'
+      className={`flex items-center justify-center rounded-full transition-all duration-200 ${
+        checked
+          ? 'h-6 w-6 translate-x-6 bg-[var(--md-sys-color-on-primary)] text-[var(--md-sys-color-primary)]'
+          : 'h-4 w-4 translate-x-1.5 bg-[var(--md-sys-color-outline)]'
       }`}
-    />
+    >
+      {checked && (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 fill-current">
+          <path d="M6.2 11.4L2.8 8l1.1-1.1 2.3 2.3 5.9-5.9L13.2 4.4z" />
+        </svg>
+      )}
+    </span>
   </button>
 );

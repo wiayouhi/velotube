@@ -25,6 +25,8 @@ import {
   ChevronRight,
   LogIn,
   Palette,
+  Check,
+  ArrowLeft,
 } from 'lucide-react';
 import type {
   AccountSession,
@@ -80,12 +82,12 @@ const CATEGORIES = [
 ];
 
 const ACCENT_SWATCHES = [
-  { id: 'crimson', label: 'Crimson', hex: '#ff3b4e' },
-  { id: 'sky', label: 'Arctic Blue', hex: '#38bdf8' },
-  { id: 'emerald', label: 'Emerald', hex: '#10b981' },
-  { id: 'amber', label: 'Amber', hex: '#f59e0b' },
-  { id: 'violet', label: 'Violet', hex: '#a78bfa' },
-  { id: 'rose', label: 'Rose', hex: '#fb7185' },
+  { id: 'violet', label: 'Baseline M3', hex: '#6750A4' },
+  { id: 'crimson', label: 'Crimson', hex: '#B3261E' },
+  { id: 'sky', label: 'Ocean Blue', hex: '#0061A4' },
+  { id: 'emerald', label: 'Forest', hex: '#006E2C' },
+  { id: 'amber', label: 'Amber Gold', hex: '#825500' },
+  { id: 'rose', label: 'Rose M3', hex: '#984061' },
 ];
 
 function parseLocationToRoute(): PageRoute {
@@ -144,7 +146,7 @@ export function App() {
 
   const [settings, setSettings] = useState<AppSettings>({
     theme: 'dark',
-    accentColor: 'crimson',
+    accentColor: 'violet',
     sponsorBlock: true,
     ambientMode: true,
     autoplay: true,
@@ -171,6 +173,7 @@ export function App() {
   const [affinities, setAffinities] = useState<{ key: string; kind: string; label: string; score: number }[]>([]);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const [category, setCategory] = useState(() => {
     const r = parseLocationToRoute();
@@ -441,7 +444,8 @@ export function App() {
     if (authResult === 'google') {
       api.getAccount().then((r) => setAccount(r.account)).catch(() => {});
       refreshCollections();
-      showToast('Signed in with Google');
+      loadFeed(category, true, 0, false);
+      showToast('Signed in with Google & synced');
       return;
     }
 
@@ -567,7 +571,7 @@ export function App() {
     }
   };
 
-  const watchLaterPlaylist = playlists.find((p) => p.id === 'watch-later');
+  const watchLaterPlaylist = playlists.find((p) => p.isSystem || p.id.startsWith('watch-later'));
   const watchLaterIds = new Set(watchLaterPlaylist?.items?.map((i) => i.id) || []);
 
   const handleWatchLater = async (video: VideoItem) => {
@@ -625,264 +629,345 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-        {/* Top Glass Navigation Bar (Comfortable 64px height) */}
-        <header className="glass-surface sticky top-0 z-40 flex h-16 items-center justify-between gap-4 border-x-0 border-t-0 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (window.innerWidth < 768) setMobileDrawerOpen((o) => !o);
-                else setSidebarExpanded((e) => !e);
-              }}
-              aria-label="Toggle navigation"
-              className="rounded-xl p-2 text-[var(--ink-primary)] transition-colors hover:bg-white/10"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCategory('all');
-                navigateTo({ name: 'home', cat: 'all' });
-              }}
-              className="flex items-center gap-2.5 text-left"
-            >
-              <span className="flex h-8 w-10 items-center justify-center rounded-xl bg-[var(--accent-lilac)] text-[var(--accent-lilac-ink)] shadow-md">
-                <Play className="h-4 w-4 fill-current" />
-              </span>
-              <span className="text-lg font-bold tracking-[-0.03em]">VeloTube</span>
-            </button>
-
-            <div className="ml-1 hidden items-center gap-0.5 lg:flex">
-              <button
-                type="button"
-                onClick={() => window.history.back()}
-                title="Back"
-                className="rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => window.history.forward()}
-                title="Forward"
-                className="rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Search & URL Paste Bar */}
-          <div ref={searchBoxRef} className="relative flex-1 max-w-2xl">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                runSearch(searchInput);
-              }}
-              className="glass-pill flex h-10 items-center overflow-hidden rounded-full transition-shadow focus-within:border-[var(--accent-lilac)]"
-            >
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchInput}
-                onFocus={() => setSuggestOpen(true)}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  setSuggestOpen(true);
-                }}
-                placeholder="Search videos, music, live streams, or paste YouTube URL..."
-                className="w-full bg-transparent px-4 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)] focus:outline-none"
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  onClick={() => setSearchInput('')}
-                  aria-label="Clear search"
-                  className="p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-              <button
-                type="submit"
-                aria-label="Search"
-                className="flex h-full items-center border-l border-[var(--border-hairline)] bg-white/5 px-5 text-[var(--ink-primary)] hover:bg-white/10"
-              >
-                <Search className="h-4 w-4" />
-              </button>
-            </form>
-
-            <AnimatePresence>
-              {suggestOpen && suggestions.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.14 }}
-                  className="glass-popover absolute inset-x-0 top-12 z-50 overflow-hidden rounded-2xl py-2"
-                >
-                  {suggestions.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => {
-                        setSearchInput(s);
-                        runSearch(s);
-                      }}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-white/10"
-                    >
-                      <Search className="h-4 w-4 text-[var(--ink-secondary)]" />
-                      <span className="truncate">{s}</span>
-                    </button>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Right Controls: Queue, Accent Color Picker, Theme, Settings, Account/Guest */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {queue.length > 0 && (
+        {/* Official Material Design 3 Top App Bar + Full-Pill M3 Search Bar */}
+        <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-2 bg-[var(--md-sys-color-surface)] px-3 sm:gap-4 sm:px-6">
+          {mobileSearchOpen ? (
+            <div ref={searchBoxRef} className="relative flex w-full items-center gap-2 sm:hidden">
               <button
                 type="button"
                 onClick={() => {
-                  if (activeVideo) pushRoute({ name: 'watch', videoId: activeVideo.id });
-                  else openVideo(queue[0]);
+                  setMobileSearchOpen(false);
+                  setSuggestOpen(false);
                 }}
-                className="glass-pill hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold sm:inline-flex"
+                aria-label="Close search"
+                className="rounded-full p-2 text-[var(--ink-primary)] hover:bg-white/10"
               >
-                <ListMusic className="h-4 w-4 text-[var(--accent-lilac)]" />
-                <span className="font-mono-num">{queue.length}</span>
+                <ArrowLeft className="h-5 w-5" />
               </button>
-            )}
-
-            {/* Quick Accent Color Picker */}
-            <div ref={colorMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setColorMenuOpen((o) => !o)}
-                title="Change theme color"
-                aria-label="Change theme color"
-                className="rounded-xl p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setMobileSearchOpen(false);
+                  runSearch(searchInput);
+                }}
+                className="m3-tonal-pill flex h-11 flex-1 items-center overflow-hidden rounded-full px-1 focus-within:border-[var(--accent-lilac)]"
               >
-                <Palette className="h-5 w-5" />
-              </button>
-              {colorMenuOpen && (
-                <div className="glass-popover absolute right-0 top-12 z-50 w-52 rounded-2xl p-3">
-                  <p className="mb-2 text-xs font-semibold text-[var(--ink-secondary)]">Theme color</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {ACCENT_SWATCHES.map((sw) => (
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchInput}
+                  onFocus={() => setSuggestOpen(true)}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    setSuggestOpen(true);
+                  }}
+                  placeholder="Search YouTube or paste URL..."
+                  className="w-full bg-transparent px-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)] focus:outline-none"
+                />
+                {searchInput && (
+                  <button type="button" onClick={() => setSearchInput('')} className="p-2 text-[var(--ink-secondary)]">
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+                <button type="submit" aria-label="Submit search" className="rounded-full bg-[var(--accent-lilac)] p-2 text-[var(--accent-lilac-ink)]">
+                  <Search className="h-4 w-4" />
+                </button>
+              </form>
+              <AnimatePresence>
+                {suggestOpen && suggestions.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="m3-dialog absolute inset-x-0 top-14 z-50 overflow-hidden rounded-[24px] py-2"
+                  >
+                    {suggestions.map((s) => (
                       <button
-                        key={sw.id}
+                        key={s}
                         type="button"
                         onClick={() => {
-                          updateSettings({ accentColor: sw.id });
-                          setColorMenuOpen(false);
+                          setSearchInput(s);
+                          setMobileSearchOpen(false);
+                          runSearch(s);
                         }}
-                        className={`flex flex-col items-center gap-1 rounded-xl p-1.5 text-[11px] hover:bg-white/10 ${
-                          settings.accentColor === sw.id ? 'bg-white/10 font-semibold' : ''
-                        }`}
+                        className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-white/10"
                       >
-                        <span className="h-5 w-5 rounded-full" style={{ backgroundColor: sw.hex }} />
-                        <span>{sw.label}</span>
+                        <Search className="h-4 w-4 text-[var(--ink-secondary)]" />
+                        <span className="truncate">{s}</span>
                       </button>
                     ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
-              aria-label="Toggle dark/light mode"
-              className="rounded-xl p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
-            >
-              {settings.theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openSettingsTab('playback')}
-              aria-label="Settings"
-              className="hidden rounded-xl p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)] sm:inline-flex"
-            >
-              <Settings className="h-5 w-5" />
-            </button>
-
-            {/* Account / Guest Switcher */}
-            <div ref={accountMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setAccountMenuOpen((o) => !o)}
-                className="glass-pill inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-semibold hover:border-[var(--border-specular)]"
-              >
-                {account.avatar ? (
-                  <img src={account.avatar} alt={account.name} className="h-5 w-5 rounded-full object-cover" />
-                ) : account.mode === 'guest' ? (
-                  <LogIn className="h-4 w-4 text-[var(--accent-lilac)]" />
-                ) : (
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                  </motion.div>
                 )}
-                <span className="max-w-[100px] truncate">{account.mode === 'guest' ? 'Guest' : account.name}</span>
-              </button>
+              </AnimatePresence>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.innerWidth < 768) setMobileDrawerOpen((o) => !o);
+                    else setSidebarExpanded((e) => !e);
+                  }}
+                  aria-label="Toggle navigation"
+                  className="rounded-full p-2.5 text-[var(--ink-primary)] transition-colors hover:bg-white/10"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
 
-              {accountMenuOpen && (
-                <div className="glass-popover absolute right-0 top-12 z-50 w-64 rounded-2xl p-2 text-xs">
-                  <div className="border-b border-[var(--border-hairline)] px-3 pb-2.5 pt-1">
-                    <p className="text-sm font-bold text-[var(--ink-primary)]">{account.name}</p>
-                    <p className="text-[11px] text-[var(--ink-secondary)]">
-                      {account.mode === 'youtube_cookies'
-                        ? 'YouTube session connected'
-                        : account.mode === 'google_oauth'
-                        ? account.email || 'Connected account'
-                        : account.mode === 'local_account'
-                        ? account.email
-                        : 'Guest mode'}
-                    </p>
-                  </div>
-                  <div className="mt-1.5 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategory('all');
+                    navigateTo({ name: 'home', cat: 'all' });
+                  }}
+                  className="flex items-center gap-2 text-left"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[var(--accent-lilac)] text-[var(--accent-lilac-ink)] shadow-sm">
+                    <Play className="h-4 w-4 fill-current" />
+                  </span>
+                  <span className="text-base font-bold tracking-[-0.02em] sm:text-lg">VeloTube</span>
+                </button>
+
+                <div className="ml-1 hidden items-center gap-0.5 lg:flex">
+                  <button
+                    type="button"
+                    onClick={() => window.history.back()}
+                    title="Back"
+                    className="rounded-full p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.history.forward()}
+                    title="Forward"
+                    className="rounded-full p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Desktop M3 Search Pill Bar */}
+              <div ref={searchBoxRef} className="relative hidden flex-1 max-w-2xl sm:block">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runSearch(searchInput);
+                  }}
+                  className="flex h-12 items-center overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-high)] px-1 transition-shadow focus-within:ring-2 focus-within:ring-[var(--md-sys-color-primary)]"
+                >
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchInput}
+                    onFocus={() => setSuggestOpen(true)}
+                    onChange={(e) => {
+                      setSearchInput(e.target.value);
+                      setSuggestOpen(true);
+                    }}
+                    placeholder="Search videos, music, live streams, or paste YouTube URL..."
+                    className="w-full bg-transparent px-4 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)] focus:outline-none"
+                  />
+                  {searchInput && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        openSettingsTab('account');
-                      }}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left font-medium hover:bg-white/10"
+                      onClick={() => setSearchInput('')}
+                      aria-label="Clear search"
+                      className="p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                     >
-                      <span>{account.mode === 'guest' ? 'Sign in or create account' : 'Manage account & sync'}</span>
+                      <X className="h-4 w-4" />
                     </button>
-                    {account.mode !== 'guest' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setAccountMenuOpen(false);
-                          const res = await api.switchGuest();
-                          setAccount(res.account);
-                          refreshCollections();
-                          loadFeed(category, true, 0, false);
-                          showToast('Switched to Guest');
-                        }}
-                        className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left font-medium text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
-                      >
-                        <span>Switch to Guest</span>
-                      </button>
-                    )}
-                  </div>
+                  )}
+                  <button
+                    type="submit"
+                    aria-label="Search"
+                    className="flex h-full items-center border-l border-[var(--border-hairline)] bg-white/5 px-5 text-[var(--ink-primary)] hover:bg-white/10"
+                  >
+                    <Search className="h-4 w-4" />
+                  </button>
+                </form>
+
+                <AnimatePresence>
+                  {suggestOpen && suggestions.length > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.14 }}
+                      className="m3-dialog absolute inset-x-0 top-13 z-50 overflow-hidden rounded-[24px] py-2"
+                    >
+                      {suggestions.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setSearchInput(s);
+                            runSearch(s);
+                          }}
+                          className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-white/10"
+                        >
+                          <Search className="h-4 w-4 text-[var(--ink-secondary)]" />
+                          <span className="truncate">{s}</span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Right Controls: Mobile Search Button, Queue, Color Seed, Theme, Account */}
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileSearchOpen(true)}
+                  aria-label="Open search"
+                  className="rounded-full p-2.5 text-[var(--ink-primary)] hover:bg-white/10 sm:hidden"
+                >
+                  <Search className="h-5 w-5" />
+                </button>
+                {queue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeVideo) pushRoute({ name: 'watch', videoId: activeVideo.id });
+                      else openVideo(queue[0]);
+                    }}
+                    className="m3-tonal-pill hidden items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold sm:inline-flex"
+                  >
+                    <ListMusic className="h-4 w-4 text-[var(--accent-lilac)]" />
+                    <span className="font-mono-num">{queue.length}</span>
+                  </button>
+                )}
+
+                {/* Quick Material You Color Picker */}
+                <div ref={colorMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setColorMenuOpen((o) => !o)}
+                    title="Change theme color"
+                    aria-label="Change theme color"
+                    className="rounded-full p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
+                  >
+                    <Palette className="h-5 w-5" />
+                  </button>
+                  {colorMenuOpen && (
+                    <div className="m3-dialog absolute right-0 top-12 z-50 w-56 rounded-[24px] p-3.5">
+                      <p className="mb-2.5 text-xs font-semibold text-[var(--ink-secondary)]">Material You seed</p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {ACCENT_SWATCHES.map((sw) => (
+                          <button
+                            key={sw.id}
+                            type="button"
+                            onClick={() => {
+                              updateSettings({ accentColor: sw.id });
+                              setColorMenuOpen(false);
+                            }}
+                            className={`flex flex-col items-center gap-1.5 rounded-2xl p-2 text-[11px] hover:bg-white/10 ${
+                              settings.accentColor === sw.id ? 'm3-active-pill font-semibold' : ''
+                            }`}
+                          >
+                            <span className="h-5 w-5 rounded-full shadow-sm" style={{ backgroundColor: sw.hex }} />
+                            <span>{sw.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          </div>
+
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+                  aria-label="Toggle dark/light mode"
+                  className="rounded-full p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
+                >
+                  {settings.theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSettingsTab('playback')}
+                  aria-label="Settings"
+                  className="hidden rounded-full p-2 text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)] sm:inline-flex"
+                >
+                  <Settings className="h-5 w-5" />
+                </button>
+
+                {/* Account / Guest Switcher */}
+                <div ref={accountMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen((o) => !o)}
+                    className="m3-tonal-pill inline-flex h-10 items-center gap-2 rounded-full px-2.5 sm:px-3.5 text-xs font-semibold hover:border-[var(--border-specular)]"
+                  >
+                    {account.avatar ? (
+                      <img src={account.avatar} alt={account.name} className="h-6 w-6 rounded-full object-cover" />
+                    ) : account.mode === 'guest' ? (
+                      <LogIn className="h-4 w-4 text-[var(--accent-lilac)]" />
+                    ) : (
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                    )}
+                    <span className="hidden max-w-[100px] truncate sm:inline">{account.mode === 'guest' ? 'Guest' : account.name}</span>
+                  </button>
+
+                  {accountMenuOpen && (
+                    <div className="m3-dialog absolute right-0 top-12 z-50 w-64 rounded-[24px] p-2.5 text-xs">
+                      <div className="border-b border-[var(--border-hairline)] px-3 pb-2.5 pt-1">
+                        <p className="text-sm font-bold text-[var(--ink-primary)]">{account.name}</p>
+                        <p className="text-[11px] text-[var(--ink-secondary)]">
+                          {account.mode === 'youtube_cookies'
+                            ? 'YouTube session connected'
+                            : account.mode === 'google_oauth'
+                            ? account.email || 'Connected account'
+                            : account.mode === 'local_account'
+                            ? account.email
+                            : 'Guest mode'}
+                        </p>
+                      </div>
+                      <div className="mt-1.5 space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            openSettingsTab('account');
+                          }}
+                          className="flex w-full items-center justify-between rounded-full px-3.5 py-2.5 text-left font-medium hover:bg-white/10"
+                        >
+                          <span>{account.mode === 'guest' ? 'Sign in or create account' : 'Manage account & sync'}</span>
+                        </button>
+                        {account.mode !== 'guest' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setAccountMenuOpen(false);
+                              const res = await api.switchGuest();
+                              setAccount(res.account);
+                              refreshCollections();
+                              loadFeed(category, true, 0, false);
+                              showToast('Switched to Guest');
+                            }}
+                            className="flex w-full items-center justify-between rounded-full px-3.5 py-2.5 text-left font-medium text-[var(--ink-secondary)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
+                          >
+                            <span>Switch to Guest</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </header>
 
         <div className="flex">
-          {/* Comfortable Collapsible Frosted Glass Sidebar (232px expanded / 76px collapsed) */}
+          {/* Official Material Design 3 Navigation Drawer (256px) / Navigation Rail (88px) */}
           {route.name !== 'watch' && (
             <aside
-              className={`glass-surface sticky top-16 hidden h-[calc(100vh-64px)] shrink-0 flex-col overflow-y-auto border-y-0 border-l-0 py-3 transition-[width] duration-200 md:flex ${
-                sidebarExpanded ? 'w-[232px] px-3' : 'w-[76px] px-2'
+              className={`sticky top-16 hidden h-[calc(100vh-64px)] shrink-0 flex-col overflow-y-auto bg-[var(--md-sys-color-surface)] py-3 transition-[width] duration-200 md:flex ${
+                sidebarExpanded ? 'w-[252px] px-3' : 'w-[88px] px-2'
               }`}
             >
               <nav className="space-y-1">
@@ -1015,11 +1100,11 @@ export function App() {
               <div className="fixed inset-0 z-50 flex md:hidden">
                 <div className="fixed inset-0 bg-black/65 backdrop-blur-sm" onClick={() => setMobileDrawerOpen(false)} />
                 <motion.aside
-                  initial={{ x: -260 }}
+                  initial={{ x: -280 }}
                   animate={{ x: 0 }}
-                  exit={{ x: -260 }}
+                  exit={{ x: -280 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-                  className="glass-popover relative z-10 flex h-full w-64 flex-col p-3"
+                  className="m3-dialog relative z-10 flex h-full w-72 flex-col overflow-y-auto rounded-r-[28px] border-l-0 p-3.5"
                 >
                   <div className="mb-3 flex items-center justify-between px-2">
                     <span className="text-base font-bold">VeloTube</span>
@@ -1046,12 +1131,12 @@ export function App() {
             )}
           </AnimatePresence>
 
-          {/* Main Content Area */}
-          <main className="min-w-0 flex-1 pb-12">
+          {/* Main Content Area (Mobile Bottom Nav clearance) */}
+          <main className="min-w-0 flex-1 pb-24 md:pb-12">
             {route.name === 'home' && (
               <div>
-                {/* Comfortable Topic Chip Rail */}
-                <div className="glass-surface sticky top-16 z-30 flex items-center justify-between gap-3 border-x-0 border-t-0 px-4 py-3 sm:px-6">
+                {/* Official Material Design 3 Filter Chip Rail */}
+                <div className="sticky top-16 z-30 flex items-center justify-between gap-2 border-b border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-3 py-2.5 sm:gap-3 sm:px-6">
                   <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
                     {CATEGORIES.map((c) => {
                       const active = category === c.id;
@@ -1063,17 +1148,13 @@ export function App() {
                             setCategory(c.id);
                             pushRoute({ name: 'home', cat: c.id }, true);
                           }}
-                          className={`relative shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-                            active ? 'text-[var(--accent-lilac-ink)]' : 'glass-pill text-[var(--ink-primary)] hover:bg-white/10'
+                          className={`relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] px-3.5 text-xs font-medium sm:text-sm transition-colors ${
+                            active
+                              ? 'm3-active-pill border border-transparent'
+                              : 'border border-[var(--md-sys-color-outline)] bg-transparent text-[var(--ink-primary)] hover:bg-white/8'
                           }`}
                         >
-                          {active && (
-                            <motion.span
-                              layoutId="chip-pill"
-                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                              className="absolute inset-0 rounded-full bg-[var(--accent-lilac)]"
-                            />
-                          )}
+                          {active && <Check className="relative z-10 h-4 w-4" />}
                           <span className="relative z-10">{c.label}</span>
                         </button>
                       );
@@ -1082,28 +1163,22 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => loadFeed(category, true, 0, false)}
-                    className="glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-[var(--md-sys-color-outline)] px-3 text-xs font-medium text-[var(--ink-secondary)] hover:bg-white/8 hover:text-[var(--ink-primary)]"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${feedLoading ? 'animate-spin' : ''}`} />
                     <span className="hidden sm:inline">Refresh</span>
                   </button>
                 </div>
 
-                <div className="mx-auto max-w-[1680px] px-4 py-6 sm:px-6">
-                  {/* Featured VeloTube Cinema Glass Banner (adapted for Video + animated dots) */}
+                <div className="mx-auto max-w-[1680px] px-3 py-4 sm:px-6 sm:py-6">
+                  {/* Material Design 3 Featured Showcase Card (Filled Container + 28dp corners) */}
                   {category === 'all' && visibleFeedVideos[0] && (
-                    <section
-                      className="glass-panel relative mb-7 flex flex-col justify-between gap-6 overflow-hidden rounded-3xl p-5 sm:flex-row sm:items-center sm:p-7"
-                      style={{
-                        background:
-                          'radial-gradient(ellipse 60% 85% at 85% 20%, color-mix(in srgb, var(--accent-lilac) 22%, transparent), transparent 72%), var(--bg-surface)',
-                      }}
-                    >
-                      <div className="relative z-10 flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+                    <section className="relative mb-6 flex flex-col justify-between gap-5 overflow-hidden rounded-[28px] bg-[var(--md-sys-color-surface-container-high)] p-4 sm:mb-7 sm:flex-row sm:items-center sm:p-6">
+                      <div className="relative z-10 flex min-w-0 flex-1 flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
                         <button
                           type="button"
                           onClick={() => openVideo(visibleFeedVideos[0])}
-                          className="group relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl bg-black/50 sm:w-64"
+                          className="group relative aspect-video w-full shrink-0 overflow-hidden rounded-[20px] bg-black/50 sm:w-72"
                         >
                           <img
                             src={visibleFeedVideos[0].thumbnail}
@@ -1114,42 +1189,41 @@ export function App() {
                             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                           />
                           <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
-                            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent-lilac)] text-[var(--accent-lilac-ink)] shadow-lg">
+                            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-md">
                               <Play className="h-5 w-5 fill-current ml-0.5" />
                             </span>
                           </span>
                         </button>
 
                         <div className="min-w-0 flex-1">
-                          <h1 className="line-clamp-2 text-xl font-bold leading-snug tracking-[-0.02em] sm:text-2xl">
+                          <span className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary-container)] px-3 py-1 text-[11px] font-medium text-[var(--md-sys-color-on-primary-container)]">
+                            Featured for you
+                          </span>
+                          <h1 className="line-clamp-2 text-xl font-medium leading-snug tracking-normal sm:text-2xl">
                             {visibleFeedVideos[0].title}
                           </h1>
                           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
                             {visibleFeedVideos[0].channelName}
                           </p>
-                          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                          <div className="mt-4 flex flex-wrap items-center gap-3">
                             <button
                               type="button"
                               onClick={() => openVideo(visibleFeedVideos[0])}
-                              className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-lilac)] px-5 py-2 text-xs font-bold text-[var(--accent-lilac-ink)] shadow-lg transition-transform hover:scale-[1.03]"
+                              className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--md-sys-color-primary)] px-6 text-sm font-medium text-[var(--md-sys-color-on-primary)] transition-opacity hover:opacity-90"
                             >
-                              <Play className="h-3.5 w-3.5 fill-current" />
+                              <Play className="h-4 w-4 fill-current" />
                               <span>Watch now</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => handleStartMusicMix(visibleFeedVideos[0])}
-                              className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold hover:border-[var(--border-specular)]"
+                              className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--md-sys-color-outline)] px-5 text-sm font-medium text-[var(--md-sys-color-primary)] hover:bg-white/8"
                             >
-                              <Radio className="h-3.5 w-3.5 text-[var(--accent-lilac)]" />
-                              <span>Play Up Next Mix</span>
+                              <Radio className="h-4 w-4" />
+                              <span>Start Mix</span>
                             </button>
                           </div>
                         </div>
-                      </div>
-
-                      <div className="hidden shrink-0 lg:block">
-                        <AnimatedDotPulse active={Boolean(activeVideo)} />
                       </div>
                     </section>
                   )}
@@ -1624,13 +1698,81 @@ export function App() {
           }}
         />
 
+        {/* Official Material Design 3 Mobile Navigation Bar (80dp) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="fixed inset-x-0 bottom-0 z-40 grid h-[80px] grid-cols-5 bg-[var(--md-sys-color-surface-container)] px-1 pb-2 pt-1.5 md:hidden"
+        >
+          {[
+            {
+              id: 'home',
+              label: 'Home',
+              icon: <Home className="h-5 w-5" />,
+              active: route.name === 'home' && category !== 'live',
+              onClick: () => {
+                setCategory('all');
+                navigateTo({ name: 'home', cat: 'all' });
+              },
+            },
+            {
+              id: 'shorts',
+              label: 'Shorts',
+              icon: <Flame className="h-5 w-5" />,
+              active: route.name === 'shorts',
+              onClick: () => navigateTo({ name: 'shorts' }),
+            },
+            {
+              id: 'live',
+              label: 'Live',
+              icon: <Radio className="h-5 w-5" />,
+              active: route.name === 'home' && category === 'live',
+              onClick: () => {
+                setCategory('live');
+                navigateTo({ name: 'home', cat: 'live' });
+              },
+            },
+            {
+              id: 'subs',
+              label: 'Subs',
+              icon: <Tv className="h-5 w-5" />,
+              active: route.name === 'subscriptions',
+              onClick: () => navigateTo({ name: 'subscriptions' }),
+            },
+            {
+              id: 'library',
+              label: 'Library',
+              icon: <ListVideo className="h-5 w-5" />,
+              active: ['history', 'playlists', 'liked', 'downloads'].includes(route.name),
+              onClick: () => navigateTo({ name: 'playlists', playlistId: watchLaterPlaylist?.id || 'watch-later' }),
+            },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className="flex flex-col items-center justify-center gap-1 text-xs"
+            >
+              <span
+                className={`flex h-8 w-16 items-center justify-center rounded-full transition-colors ${
+                  item.active ? 'm3-active-pill' : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                {item.icon}
+              </span>
+              <span className={item.active ? 'font-semibold text-[var(--ink-primary)]' : 'font-medium text-[var(--ink-secondary)]'}>
+                {item.label}
+              </span>
+            </button>
+          ))}
+        </nav>
+
         <AnimatePresence>
           {toast && (
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 16 }}
-              className="glass-popover fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold text-[var(--ink-primary)]"
+              className="m3-snackbar fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-[8px] px-4 py-3 text-sm font-medium md:bottom-6"
             >
               {toast}
             </motion.div>
@@ -1648,37 +1790,56 @@ const SidebarItem: React.FC<{
   label: string;
   badge?: number;
   onClick: () => void;
-}> = ({ expanded, active, icon, label, badge, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={!expanded ? label : undefined}
-    className={`relative flex w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-      active
-        ? 'text-[var(--ink-primary)]'
-        : 'text-[var(--ink-secondary)] hover:bg-white/[0.06] hover:text-[var(--ink-primary)]'
-    } ${!expanded ? 'justify-center px-0' : ''}`}
-  >
-    {active && (
-      <motion.span
-        layoutId="sidebar-pill"
-        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-        className="glass-pill absolute inset-0 rounded-xl"
-      />
-    )}
-    <span className={`relative z-10 ${active ? 'text-[var(--accent-lilac)]' : ''}`}>{icon}</span>
-    {expanded && (
+}> = ({ expanded, active, icon, label, badge, onClick }) => {
+  if (!expanded) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="group flex w-full flex-col items-center justify-center gap-1 py-1.5 text-[11px]"
+      >
+        <span
+          className={`relative flex h-8 w-14 items-center justify-center rounded-full transition-colors ${
+            active ? 'm3-active-pill' : 'text-[var(--ink-secondary)] group-hover:bg-white/8 group-hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          {icon}
+        </span>
+        <span className={`truncate max-w-[74px] ${active ? 'font-semibold text-[var(--ink-primary)]' : 'font-medium text-[var(--ink-secondary)]'}`}>
+          {label}
+        </span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`relative flex h-12 w-full items-center gap-3 rounded-full px-4 text-sm font-medium transition-colors ${
+        active
+          ? 'text-[var(--md-on-secondary-container)] font-semibold'
+          : 'text-[var(--ink-secondary)] hover:bg-white/[0.06] hover:text-[var(--ink-primary)]'
+      }`}
+    >
+      {active && (
+        <motion.span
+          layoutId="sidebar-pill"
+          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+          className="m3-active-pill absolute inset-0 rounded-full"
+        />
+      )}
+      <span className="relative z-10">{icon}</span>
       <span className="relative z-10 flex flex-1 items-center justify-between">
         <span>{label}</span>
         {badge && (
-          <span className="font-mono-num rounded-full bg-[var(--accent-lilac)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-lilac-ink)]">
+          <span className="font-mono-num rounded-full bg-[var(--md-sys-color-primary)] px-2 py-0.5 text-[11px] font-bold text-[var(--md-sys-color-on-primary)]">
             {badge}
           </span>
         )}
       </span>
-    )}
-  </button>
-);
+    </button>
+  );
+};
 
 const DrawerItem: React.FC<{ icon: React.ReactNode; label: string; onClick: () => void }> = ({
   icon,
@@ -1688,61 +1849,11 @@ const DrawerItem: React.FC<{ icon: React.ReactNode; label: string; onClick: () =
   <button
     type="button"
     onClick={onClick}
-    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left font-medium hover:bg-white/10"
+    className="flex h-12 w-full items-center gap-3 rounded-full px-4 text-left text-sm font-medium hover:bg-white/10"
   >
     <span className="text-[var(--ink-secondary)]">{icon}</span>
     <span>{label}</span>
   </button>
 );
-
-const AnimatedDotPulse: React.FC<{ active: boolean }> = ({ active }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let raf = 0;
-    let t = 0;
-
-    const draw = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-lilac').trim() || '#ff3b4e';
-      const cols = 20;
-      const rows = 8;
-      if (!reducedMotion) t += active ? 0.055 : 0.025;
-
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const nx = (c - cols / 2) / (cols / 2);
-          const ny = (r - rows / 2) / (rows / 2);
-          const dist = Math.sqrt(nx * nx + ny * ny);
-          const wave = Math.sin(c * 0.48 - t * 2.2 + r * 0.35) * 0.5 + Math.cos(dist * 4 - t * 1.4) * 0.5;
-          const env = Math.max(0, 1 - dist * 0.85);
-          const radius = Math.max(0.7, (1.7 + wave * 1.3) * env);
-          const alpha = Math.max(0.1, Math.min(0.95, (0.48 + wave * 0.4) * env));
-
-          if (radius > 0.75) {
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = accent;
-            ctx.beginPath();
-            ctx.arc(c * 11 + 10, r * 11 + 10, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-      ctx.globalAlpha = 1;
-      if (!reducedMotion) raf = requestAnimationFrame(draw);
-    };
-
-    draw();
-    return () => cancelAnimationFrame(raf);
-  }, [active]);
-
-  return <canvas ref={canvasRef} width={236} height={102} className="opacity-90" />;
-};
 
 export default App;

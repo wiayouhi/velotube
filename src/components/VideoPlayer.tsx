@@ -166,6 +166,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(video.duration || 0);
   const [bufferedEnd, setBufferedEnd] = useState(0);
@@ -187,6 +188,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [seekRipple, setSeekRipple] = useState<{ dir: 'back' | 'fwd'; seq: number } | null>(null);
   const [skippedNotice, setSkippedNotice] = useState<{ category: string; returnTo: number } | null>(null);
   const skippedIdsRef = useRef<Set<string>>(new Set());
+  const prevVideoIdRef = useRef<string>(video.id);
   const [endedCountdown, setEndedCountdown] = useState<number | null>(null);
   const [ambientColor, setAmbientColor] = useState<string>('rgba(103, 232, 249, 0.2)');
 
@@ -356,6 +358,45 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     seekTo(seekRequest.time);
   }, [seekRequest?.seq, seekRequest?.time, seekTo]);
 
+  const playAudioSafe = useCallback(
+    async (a: HTMLAudioElement | null): Promise<boolean> => {
+      if (!a) return false;
+      a.muted = muted;
+      a.volume = muted ? 0 : volume;
+      a.playbackRate = playbackRate;
+      try {
+        await a.play();
+        setAudioBlocked(false);
+        return true;
+      } catch (err: any) {
+        if (err?.name === 'NotAllowedError') {
+          setAudioBlocked(true);
+        }
+        return false;
+      }
+    },
+    [muted, volume, playbackRate]
+  );
+
+  useEffect(() => {
+    if (!audioBlocked) return;
+    const unlock = () => {
+      const a = audioRef.current;
+      if (a && wantsPlayRef.current) {
+        if (videoRef.current && isAdaptive) a.currentTime = videoRef.current.currentTime;
+        void playAudioSafe(a);
+      } else {
+        setAudioBlocked(false);
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [audioBlocked, isAdaptive, playAudioSafe]);
+
   const togglePlay = useCallback(async () => {
     const v = videoRef.current;
     const a = audioRef.current;
@@ -365,7 +406,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (!a) return;
       if (a.paused) {
         wantsPlayRef.current = true;
-        await a.play().catch(() => {});
+        await playAudioSafe(a);
         setIsPlaying(true);
       } else {
         wantsPlayRef.current = false;
@@ -377,17 +418,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     if (isAdaptive) {
       if (!a || !v) return;
-      if (a.paused && v.paused) {
+      if (a.paused || v.paused) {
         wantsPlayRef.current = true;
-        if (!document.hidden && v.readyState < 2) {
-          setIsBuffering(true);
-          await v.play().catch(() => {});
+        if (!v.paused && a.paused) {
+          a.currentTime = v.currentTime;
+          await playAudioSafe(a);
+          setIsPlaying(true);
           return;
         }
-        v.currentTime = a.currentTime;
+        v.currentTime = a.currentTime || v.currentTime;
         await Promise.all([
           !document.hidden ? v.play().catch(() => {}) : Promise.resolve(),
-          a.play().catch(() => {}),
+          playAudioSafe(a),
         ]);
         setIsPlaying(true);
       } else {
@@ -409,15 +451,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       v.pause();
       setIsPlaying(false);
     }
-  }, [isAdaptive, isAudioOnly]);
+  }, [isAdaptive, isAudioOnly, playAudioSafe]);
 
-  // STRICT DUAL-SYNC START: wait until BOTH video AND audio have buffered before starting!
-  // Audio will NEVER start running ahead while video is black/loading!
+  // STRICT DUAL-SYNC START + SEAMLESS QUALITY SWAP:
+  // Audio stays uninterrupted across quality swaps; on initial load waits until both streams buffer!
   useEffect(() => {
     const v = videoRef.current;
     const a = audioRef.current;
+    const isSameVideoQualitySwap = prevVideoIdRef.current === video.id;
+    prevVideoIdRef.current = video.id;
+    if (!isSameVideoQualitySwap) {
+      setAudioBlocked(false);
+    }
     const resumeTime =
-      !isLiveHls && video.userState?.resumeAt > 5 && video.userState.resumeAt < (video.duration || 0) - 10
+      !isSameVideoQualitySwap && !isLiveHls && video.userState?.resumeAt > 5 && video.userState.resumeAt < (video.duration || 0) - 10
         ? video.userState.resumeAt
         : 0;
 
@@ -430,7 +477,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (resumeTime > 0) a.currentTime = resumeTime;
         wantsPlayRef.current = true;
         setIsBuffering(false);
-        a.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        void playAudioSafe(a).then((ok) => setIsPlaying(ok));
         return;
       }
 
@@ -452,12 +499,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (resumeTime > 0) {
           v.currentTime = resumeTime;
           a.currentTime = resumeTime;
+        } else if (isSameVideoQualitySwap) {
+          v.currentTime = a.currentTime;
         }
         wantsPlayRef.current = true;
         setIsBuffering(false);
         Promise.all([
           !document.hidden ? v.play().catch(() => {}) : Promise.resolve(),
-          a.play().catch(() => {}),
+          a.paused ? playAudioSafe(a) : Promise.resolve(true),
         ]).then(() => setIsPlaying(true));
         return;
       }
@@ -486,7 +535,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       v?.removeEventListener('canplay', tryStartSynced);
       a?.removeEventListener('canplay', tryStartSynced);
     };
-  }, [video.id, selectedQualityId, isAdaptive, isAudioOnly, isLiveHls, autoMaxHeight]);
+  }, [video.id, selectedQualityId, isAdaptive, isAudioOnly, isLiveHls, autoMaxHeight, playAudioSafe]);
+
+  // Rock-solid audio recovery watchdog: ensures audio NEVER drops out silently while video is playing
+  useEffect(() => {
+    if (!isAdaptive || isAudioOnly || isLiveHls) return;
+    const timer = window.setInterval(() => {
+      const v = videoRef.current;
+      const a = audioRef.current;
+      if (!v || !a || !wantsPlayRef.current) return;
+      if (!v.paused && a.paused && !a.ended && a.readyState >= 2) {
+        a.currentTime = v.currentTime;
+        void playAudioSafe(a);
+      }
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [isAdaptive, isAudioOnly, isLiveHls, playAudioSafe]);
 
   const handleVideoWaiting = () => {
     setIsBuffering(true);
@@ -516,7 +580,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
     if (isAdaptive && audioRef.current && wantsPlayRef.current && audioRef.current.paused) {
       audioRef.current.currentTime = videoRef.current?.currentTime || audioRef.current.currentTime;
-      audioRef.current.play().catch(() => {});
+      void playAudioSafe(audioRef.current);
     }
   };
 
@@ -534,7 +598,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   };
 
   const handleTimeUpdate = () => {
-    const primary = isAdaptive || isAudioOnly ? audioRef.current : videoRef.current;
+    const primary = isAudioOnly
+      ? audioRef.current
+      : isAdaptive
+      ? audioRef.current && !audioRef.current.paused
+        ? audioRef.current
+        : videoRef.current
+      : videoRef.current;
     if (!primary) return;
     const t = primary.currentTime;
     const d = Number.isFinite(primary.duration) ? primary.duration : video.duration || 0;
@@ -549,9 +619,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // Ensure audio never stays silently paused while video is playing
     if (isAdaptive && !document.hidden && videoRef.current && audioRef.current && !videoRef.current.paused && audioRef.current.paused && wantsPlayRef.current) {
       audioRef.current.currentTime = videoRef.current.currentTime;
-      audioRef.current.muted = muted;
-      audioRef.current.volume = muted ? 0 : volume;
-      audioRef.current.play().catch(() => {});
+      void playAudioSafe(audioRef.current);
     }
 
     if (primary.buffered.length > 0) {
@@ -793,7 +861,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     <div
       className={
         minimized
-          ? 'glass-popover fixed bottom-4 right-4 z-50 w-80 overflow-hidden rounded-2xl shadow-2xl sm:w-[360px]'
+          ? 'glass-popover fixed bottom-24 right-3 z-50 w-72 overflow-hidden rounded-[22px] shadow-2xl sm:w-[360px] md:bottom-4 md:right-4'
           : 'relative w-full'
       }
     >
@@ -813,7 +881,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           }}
           onPlaying={() => {
             setIsBuffering(false);
+            setAudioBlocked(false);
             setIsPlaying(true);
+          }}
+          onPause={() => {
+            if (isAdaptive && wantsPlayRef.current && videoRef.current && !videoRef.current.paused && !videoRef.current.ended) {
+              void playAudioSafe(audioRef.current);
+            }
           }}
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleEnded}
@@ -871,10 +945,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }
             if (!isAdaptive) setIsPlaying(false);
           }}
-          onTimeUpdate={!isAdaptive && !isAudioOnly ? handleTimeUpdate : undefined}
+          onTimeUpdate={handleTimeUpdate}
           onEnded={!isAdaptive && !isAudioOnly ? handleEnded : undefined}
           className={`h-full w-full object-contain ${minimized ? 'cursor-pointer' : ''} ${isAudioOnly ? 'opacity-15 blur-sm' : ''}`}
         />
+
+        {audioBlocked && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMuted(false);
+              if (audioRef.current && videoRef.current && isAdaptive) {
+                audioRef.current.currentTime = videoRef.current.currentTime;
+              }
+              void playAudioSafe(audioRef.current);
+            }}
+            className="m3-tonal-pill absolute left-4 top-4 z-30 inline-flex items-center gap-2 rounded-full bg-[var(--accent-lilac)] px-4 py-2 text-xs font-bold text-[var(--accent-lilac-ink)] shadow-xl"
+          >
+            <Volume2 className="h-4 w-4" />
+            <span>Tap to enable sound</span>
+          </button>
+        )}
 
         {isAudioOnly && !minimized && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">

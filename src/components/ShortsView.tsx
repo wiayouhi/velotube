@@ -48,6 +48,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [loadingStream, setLoadingStream] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [likeStatus, setLikeStatus] = useState<'like' | 'dislike' | null>(null);
   const [subscribed, setSubscribed] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -120,14 +121,30 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     const v = videoRef.current;
     const a = audioRef.current;
     if (!v || !streamUrl) return;
+    setAudioBlocked(false);
 
     let started = false;
+    const tryPlayAudio = async () => {
+      if (!a) return;
+      a.muted = muted;
+      a.volume = muted ? 0 : 0.9;
+      try {
+        await a.play();
+        setAudioBlocked(false);
+      } catch (err: any) {
+        if (err?.name === 'NotAllowedError') setAudioBlocked(true);
+      }
+    };
+
     const tryStart = () => {
       if (started) return;
       if (isAdaptive) {
         if (!a || v.readyState < 2 || a.readyState < 2) return;
         started = true;
-        Promise.all([v.play().catch(() => {}), a.play().catch(() => {})]).then(() => setPlaying(true));
+        a.currentTime = v.currentTime;
+        void v.play().catch(() => {});
+        void tryPlayAudio();
+        setPlaying(true);
       } else if (v.readyState >= 2) {
         started = true;
         v.play().then(() => setPlaying(true)).catch(() => {});
@@ -142,6 +159,19 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       a?.removeEventListener('canplay', tryStart);
     };
   }, [streamUrl, audioUrl, isAdaptive]);
+
+  useEffect(() => {
+    if (!audioBlocked) return;
+    const unlock = () => {
+      const a = audioRef.current;
+      if (!a) return;
+      a.muted = false;
+      a.volume = 0.9;
+      a.play().then(() => setAudioBlocked(false)).catch(() => {});
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, [audioBlocked]);
 
   if (loading && shorts.length === 0) {
     return (
@@ -247,6 +277,17 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 playsInline
                 muted={isAdaptive ? true : muted}
                 onClick={togglePlay}
+                onTimeUpdate={() => {
+                  const v = videoRef.current;
+                  const a = audioRef.current;
+                  if (isAdaptive && v && a && !v.paused && a.paused && a.readyState >= 2) {
+                    a.currentTime = v.currentTime;
+                    a.muted = muted;
+                    a.play().then(() => setAudioBlocked(false)).catch(() => {});
+                  } else if (isAdaptive && v && a && !a.paused && Math.abs(v.currentTime - a.currentTime) > 0.4) {
+                    a.currentTime = v.currentTime;
+                  }
+                }}
                 className="h-full w-full cursor-pointer object-cover"
               />
             ) : (
@@ -262,6 +303,25 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
             {isAdaptive && audioUrl && (
               <audio ref={audioRef} src={audioUrl} loop muted={muted} />
+            )}
+
+            {audioBlocked && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMuted(false);
+                  if (audioRef.current && videoRef.current) {
+                    audioRef.current.currentTime = videoRef.current.currentTime;
+                    audioRef.current.muted = false;
+                    audioRef.current.volume = 0.9;
+                    audioRef.current.play().then(() => setAudioBlocked(false)).catch(() => {});
+                  }
+                }}
+                className="absolute left-1/2 top-14 z-30 -translate-x-1/2 rounded-full bg-[var(--accent-lilac)] px-4 py-1.5 text-xs font-bold text-[var(--accent-lilac-ink)] shadow-lg"
+              >
+                Tap for sound
+              </button>
             )}
 
             {loadingStream && (
