@@ -220,7 +220,9 @@ app.get('/api/video/:id', async (req, res) => {
     const details = await getVideoDetails(req.params.id);
     res.json(details);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    const error = err as Error;
+    console.error('[GET /api/video/:id]', req.params.id, error.message, error.stack);
+    res.status(500).json({ error: error.message });
   }
 });
 
